@@ -1,0 +1,32 @@
+mode: personal
+currency: INR
+categories:
+  - Housing
+  - Food & Dining
+  - Groceries
+  - Transport
+  - Subscriptions
+  - Shopping
+  - Utilities
+  - Health
+  - Entertainment
+  - Education
+  - Income
+  - Other
+rules:            # lowercase keyword -> category
+  swiggy: Food & Dining
+  zomato: Food & Dining
+  uber: Transport
+  ola: Transport
+  netflix: Subscriptions
+  spotify: Subscriptions
+  amazon: Shopping
+  electricity: Utilities
+budgets:          # monthly limits per category (optional)
+  Food & Dining: 5000
+  Transport: 2000
+  Subscriptions: 1000
+  Shopping: 3000
+advisor:
+  tone: friendly, concise, practical
+  max_insights: 6

@@ -1,0 +1,17 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/user_*.csv
+data/merchant_cache.json
+data/*_user_corrections.json
+data/*.json.lock
+data/*.csv
+!data/sample_transactions.csv
+.env.*
+!.env.example
+
+*.csv
+!/data/sample_transactions.csv
+data/*.tmp
