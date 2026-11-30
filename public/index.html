@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BudgetBrain · Spending report</title><link rel="stylesheet" href="/style.css">
+<script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script><script defer src="/dashboard.js"></script></head>
+<body><header><strong><span class="mark" aria-hidden="true">▥</span> BudgetBrain</strong><span>Personal finance</span></header>
+<div class="shell"><aside><fieldset id="controls" disabled><legend>Statement</legend>
+<label for="file">Transaction CSV</label><input id="file" type="file" accept=".csv,text/csv"><small>UTF-8 CSV · up to 3 MB</small>
+<label class="check"><input type="checkbox" id="month"> Month-first dates</label>
+<label id="code-label" hidden>Demo access code<input id="code" type="password" autocomplete="off"></label>
+<button id="run" class="primary">Run analysis</button><button id="sample">Use sample data</button>
+<details><summary>Monthly budgets</summary><small>Zero or blank removes a limit.</small><div id="budgets"></div></details>
+<button id="reset" class="quiet">Reset my corrections</button></fieldset></aside>
+<main><div class="notice">Demo: use sample data only. Your statement is processed in memory and not stored; merchant names and aggregated numbers are sent to an AI provider.</div>
+<h1>Spending report</h1><nav aria-label="Report sections" id="tabs"></nav><p id="status" role="status"></p><p id="error" role="alert" hidden></p><div id="warnings"></div><section id="panel" aria-live="polite"></section></main></div></body></html>

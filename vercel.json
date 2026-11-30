@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app.py": {
+      "maxDuration": 120,
+      "excludeFiles": "{tests/**,docs/**,data/**,public/**,.pytest_cache/**,.venv/**,.env*,budgetbrain-docs.zip}"
+    }
+  }
+}

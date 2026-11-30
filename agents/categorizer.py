@@ -11,20 +11,28 @@ from utils.llm import InvalidResponse, LLMError, MerchantClassifier
 
 def categorize_transactions(
     transactions: list[Transaction], config: ModeConfig, *,
+    corrections: dict[str, str] | None = None, known_categories: dict[str, str] | None = None,
     cache: MerchantCache | None = None, llm: MerchantClassifier | None = None, allow_llm: bool = True,
 ) -> CategorizationResult:
-    """Return categorized copies, persisting rule, LLM and fallback classifications."""
+    """Resolve browser mappings in memory. An explicit CLI cache retains legacy persistence."""
     if not transactions:
         return CategorizationResult(transactions=[])
     if "Other" not in config.categories:
         raise ValueError("Configuration must include the fallback category Other.")
-    cache = cache if cache is not None else MerchantCache()
+    overrides = {merchant_key(k): v for k, v in (corrections or {}).items()}
+    known = {merchant_key(k): v for k, v in (known_categories or {}).items()}
     resolved: dict[str, tuple[str, str]] = {}
     pending: list[str] = []
     api_merchants = {t.merchant_key for t in transactions if not t.merchant_from_description}
     rules = sorted(config.rules.items(), key=lambda item: len(item[0]), reverse=True)
     for key in dict.fromkeys(item.merchant_key for item in transactions):
-        match = cache.lookup(key, config.categories)
+        match = None
+        if overrides.get(key) in config.categories:
+            match = (overrides[key], "user")
+        elif known.get(key) in config.categories:
+            match = (known[key], "cache")
+        elif cache is not None:
+            match = cache.lookup(key, config.categories)
         if match is None:
             category = next((value for keyword, value in rules if keyword in key), None)
             match = (category, "rule") if category is not None else None
@@ -36,6 +44,10 @@ def categorize_transactions(
         else:
             resolved[key] = match
     warnings = []
+    if len(pending) > 100:
+        warnings.append("Only the first 100 unmatched merchants were classified. The rest use Other.")
+        resolved.update({key: ("Other", "fallback") for key in pending[100:]})
+        pending = pending[:100]
     failed = False
     if pending:
         llm = llm if llm is not None else MerchantClassifier()
@@ -52,9 +64,9 @@ def categorize_transactions(
             category = predictions.get(key)
             resolved[key] = (category, "llm") if category in config.categories else ("Other", "fallback")
     answered = set(pending) if not failed else set()
-    cache.remember({
-        key: category for key, (category, source) in resolved.items() if source == "rule" or key in answered
-    })
+    if cache is not None:
+        cache.remember({key: value for key, (value, source) in resolved.items()
+                        if source == "rule" or key in answered})
     return CategorizationResult(warnings=warnings, transactions=[
         item.model_copy(update={"category": resolved[item.merchant_key][0],
                                 "category_source": resolved[item.merchant_key][1]})

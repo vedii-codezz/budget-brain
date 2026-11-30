@@ -1,52 +1,16 @@
-# 02 — Architecture
+# Architecture
 
-## Pipeline (fixed order in v1)
-```
-CSV -> IngestionAgent -> CategorizerAgent -> AnalystAgent -> ForecasterAgent -> AdvisorAgent -> Report
-                  \_________________ Orchestrator (config-driven) _________________/
-```
+The browser serves as the session boundary. FastAPI exports app in the root app.py. Vercel serves public/ at the site root. Local Uvicorn serves the same directory through StaticFiles. Configuration is resolved relative to app.py.
 
-## Principles
-1. **Code for math, LLM for judgment.** LLM is used in exactly two places:
-   categorizing ambiguous merchants, and writing advice from precomputed numbers.
-2. **Structured handoffs.** Each agent takes and returns pydantic models.
-3. **Config-driven.** Categories, rules, budgets and advisor tone come from
-   `config/<mode>.yaml`. v1 ships only `personal.yaml`.
-4. **Fixed pipeline first.** No dynamic routing until the fixed pipeline is solid.
-5. **Fail per step.** If one agent fails, the orchestrator reports which step
-   failed and keeps earlier results.
+| Route | Contract |
+| --- | --- |
+| GET /api/health | Returns status ok. |
+| GET /api/config | Returns configured categories, currency, budgets and whether the demo requires an access code. |
+| POST /api/analyze | Multipart file, budgets, corrections, known_categories, month_first and optional allow_llm. The three mappings are JSON objects. Returns categorized transactions, analysis, forecast, warnings, skipped_rows with counts by reason, and new_categories. |
+| POST /api/advice | JSON containing the analysis and forecast objects. Returns validated insights and grounding warnings. |
 
-## Folder layout
-```
-budgetbrain/
-  app.py                      # Streamlit entry
-  config/personal.yaml
-  agents/
-    ingestion.py
-    categorizer.py
-    analyst.py
-    forecaster.py
-    advisor.py
-    orchestrator.py
-  models/schemas.py           # pydantic models
-  utils/
-    llm.py                    # single place that calls the OpenRouter API
-    cache.py                  # merchant->category cache (JSON file)
-  data/sample_transactions.csv
-  tests/
-  docs/
-```
+Analysis follows Ingestion → Categorizer → Analyst → Forecaster. Advice is a separate explicit request. Agents exchange Pydantic models and pandas computes all financial figures. Only the Categorizer and Advisor contact OpenRouter. The API constructs a fresh classifier per request using process environment variables.
 
-## LLM boundary
-- All API calls go through `utils/llm.py` (model name, retries, JSON parsing, timeouts).
-- Categorizer sends only a list of unique unmatched merchant strings.
-- Advisor sends only the aggregated Analyst + Forecaster output.
-- LLM output is always requested as JSON and validated with pydantic.
+The server holds the current request in memory. The browser retains the active CSV in memory and stores normalized merchant corrections and validated AI classifications in localStorage. Refresh requests disable LLM classification even when prior calls failed. The file cache remains available to the standalone local categorizer CLI and its tests. HTTP handlers never instantiate it.
 
-## Extensibility (v2 org mode, not built now)
-Add `config/organization.yaml` + extra agents (Variance/Anomaly, Compliance)
-that plug into the same orchestrator. The shared transaction schema must not
-need to change.
-
-## Persistence
-No database in v1. Merchant->category corrections stored in a local JSON cache.
+The input guard checks the optional access code and total body size before form parsing. CSV size, row count, merchant batch size and response size are bounded. API error messages contain repair instructions or generic diagnostics. Row values and provider exceptions stay out of logs and validation errors.

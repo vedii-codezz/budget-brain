@@ -13,7 +13,7 @@ Everything mode-specific lives here. Agents read it; they never hardcode it.
 ## Behavior
 - Unknown merchant with no rule -> LLM batch -> must return an allowed category else "Other"
 - Rules matched by "merchant contains keyword", first match wins, longest keyword first
-- User corrections override everything and are saved in a separate local corrections file
+- User corrections override everything. The dashboard saves them in browser localStorage and supplies them on each analysis request.
 - Budgets can also be edited in the UI sidebar; UI values override the file for the session
 
 ## Validation

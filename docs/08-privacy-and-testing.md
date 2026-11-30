@@ -1,7 +1,7 @@
 # 08 — Privacy and Testing
 
 ## Privacy
-- Financial data is sensitive. Process locally; no database, no telemetry.
+- The dashboard sends the statement to the FastAPI server for in-memory processing. The server does not persist statements or merchant mappings. Browser localStorage retains merchant corrections and valid AI assignments.
 - Never log raw transactions, descriptions or amounts.
 - LLM calls may include only: unique merchant names (categorizer) and aggregated
   numbers (advisor). Never send full statements.

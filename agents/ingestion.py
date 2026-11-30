@@ -65,6 +65,8 @@ def _read_rows(csv_file: BinaryIO) -> tuple[pd.DataFrame, list[SkippedRow], dict
                 break
             if not row:
                 continue
+            if len(rows) + len(rejected) >= 5000:
+                raise IngestionError("CSV exceeds 5,000 rows. Export a shorter date range.")
             if len(row) != len(header_row):
                 rejected.append(SkippedRow(
                     row_number=row_number, reason="Wrong number of columns",

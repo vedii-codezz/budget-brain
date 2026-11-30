@@ -41,4 +41,4 @@ AdviceResult: { insights: list[Insight], warnings: list[str] }. The model respon
 ingestion, analysis, forecast, advice (all optional), currency, errors: list[{step, message}], warnings: list[{step, message}]
 
 ## CategorizationResult
-transactions: list[Transaction], warnings: list[str]. API failures are retried next run. Invalid returned categories are cached as Other.
+transactions: list[Transaction], warnings: list[str]. API failures are retried next run. Invalid predictions use Other for the report. The HTTP response includes only valid LLM assignments in new_categories for browser caching.

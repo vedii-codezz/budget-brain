@@ -16,3 +16,5 @@ data/*.csv
 !/data/sample_transactions.csv
 data/*.tmp
 *.zip
+.vercel/
+!/public/sample_transactions.csv

@@ -22,7 +22,8 @@ class LLMError(ValueError):
 class MerchantClassifier:
     """Send one merchant batch with SDK retries and validated JSON output."""
 
-    def __init__(self, *, client: Any | None = None) -> None:
+    def __init__(self, *, client: Any | None = None, load_env: bool = True) -> None:
+        self.load_env = load_env
         self.client = client
         self.batch_calls = 0
         self.last_error: str | None = None
@@ -30,7 +31,8 @@ class MerchantClassifier:
     def _client(self) -> Any:
         if self.client is not None:
             return self.client
-        load_dotenv(dotenv_path=ENV_PATH, override=False)
+        if self.load_env:
+            load_dotenv(dotenv_path=ENV_PATH, override=False)
         key = os.environ.get("OPENROUTER_API_KEY")
         if not key:
             raise LLMError("OpenRouter credentials are missing.")

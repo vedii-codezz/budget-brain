@@ -1,81 +1,75 @@
 # BudgetBrain
 
-Run a personal spending dashboard on your computer. Try **Use sample data** for 200 fictional INR transactions, or upload a statement and select **Run analysis**.
+Upload a fictional bank or card CSV to explore spending, budgets, forecasts and optional AI advice. FastAPI runs the Python agents. The dashboard is plain HTML, CSS and JavaScript with no frontend build step.
 
-*Screenshot placeholder — dashboard with the fictional sample statement.*
+## Run locally
 
-## Setup
-
-Install Python 3.11 or newer with pip and venv. Open a terminal in the cloned project directory (the folder containing app.py). Use these commands in PowerShell on Windows.
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements.txt
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
-.\.venv\Scripts\python -m pytest -q
-.\.venv\Scripts\python -m streamlit run app.py
-```
-
-On macOS or Linux use the following commands.
+From the project root, create a Python 3.12 virtual environment with `python -m venv .venv`. In PowerShell activate it with `.\.venv\Scripts\Activate.ps1`. On macOS/Linux use `source .venv/bin/activate`.
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-[ -e .env ] || cp .env.example .env
-.venv/bin/python -m pytest -q
-.venv/bin/python -m streamlit run app.py
+pip install -r requirements.txt
+uvicorn app:app --reload
 ```
 
-For API features, edit the new .env file and set OPENROUTER_API_KEY to your OpenRouter key. Set OPENROUTER_MODEL to override the default openai/gpt-4o-mini. Restart Streamlit after changing credentials. The local dashboard and default tests work without a key. Open the local URL printed by Streamlit.
+Open [the local dashboard](http://localhost:8000) and choose **Use sample data**. The bundled sample contains 200 fictional INR transactions. For an upload, use a comma-separated UTF-8 CSV with date, signed amount (or debit/credit) and merchant or description. Spending is negative in signed amount columns. Dates default to day-first. Select **Month-first dates** before running analysis for a month-first statement.
 
-## Reading the dashboard
+### Environment
 
-| Tab | What you can do |
+Set the following variables in the process environment before starting Uvicorn, or in Vercel project settings. The HTTP service reads process settings only.
+
+| Setting | Purpose |
 | --- | --- |
-| Overview | Check income, spending, net and savings rate for the statement. |
-| Categories | See each category's total and share of spending. Compare latest-month actuals with your limits. |
-| Trends | Follow monthly income and spending and see category changes against the preceding calendar month. |
-| Forecast | Review projected month-end and next-month spending and see which limits are at risk. The latest transaction date anchors the forecast. |
-| Advice | Read insights based on the report. After an edit, use **Regenerate advice** to refresh just this tab. |
-| Raw data | Change a category with the dropdown. The change applies to every row with the same merchant, ignoring case and extra whitespace. |
+| OPENROUTER_API_KEY | Enables ambiguity resolution and advice. Without a key, unmatched merchants use Other and advice reports a warning. |
+| OPENROUTER_MODEL | Optional model ID. Defaults to openai/gpt-4o-mini. |
+| DEMO_ACCESS_CODE | Optional shared code for both POST routes. When set, enter it in the sidebar. Direct clients send the X-Access-Code header. |
 
-Corrections persist locally across statements and take priority over cached classifications, keyword rules and API suggestions. Category edits immediately refresh charts and forecasts locally. **Reset my corrections** in the sidebar asks for confirmation, clears all saved corrections and reapplies automated mappings. Unresolved merchants use Other until a full run.
+### Tests
 
-Expand **Monthly budgets** to change a category's limit for the current session. Zero or an empty input removes that limit. The budget and forecast tables refresh locally and advice becomes outdated. The defaults in config/personal.yaml stay available for new sessions.
-
-## Privacy
-
-The classifier sends unique unmatched names from merchant fields and the configured category choices to OpenRouter and its routed model provider. When a description supplies a missing merchant, BudgetBrain uses it for local matching only. The Advisor sends category labels, aggregate spending and percentages, month-over-month changes, budget comparisons, forecast figures, methods and risk flags, along with the configured writing instructions. Neither request includes the CSV, individual rows, descriptions, transaction dates, individual transaction amount fields or filenames.
-
-Statements are processed in memory. Automated merchant mappings and corrections are stored as local JSON files under data/. These may contain private merchant or description-derived lookup keys. Git ignores them, credentials and CSVs other than the fictional sample.
-
-## Troubleshooting
-
-- **Missing key or unavailable API** — check .env, model access, connectivity and account credit. On a service failure, unmatched names use Other. Run analysis again to retry classification, or choose **Regenerate advice** to retry only advice.
-- **Bad CSV** — export a comma-separated UTF-8 .csv up to 5 MiB with a header and at least one transaction. Include date, amount (or debit/credit) and merchant (or description). Use ISO dates for clarity. Ambiguous dates are day-first. Spending is negative in signed amount columns. Check column counts and quote fields containing commas.
-- **Skipped rows** — check for invalid dates, amounts or missing merchant text. Valid rows can still be analyzed. Exact duplicates are removed.
-
-## Tests
-
-The setup commands run the offline suite. To explicitly enable the real, potentially billable smoke test after configuring credentials, run the following in PowerShell.
-
-```powershell
-$env:RUN_LIVE = "1"
-.\.venv\Scripts\python -m pytest -q -m live
-Remove-Item Env:RUN_LIVE
+```sh
+pip install -r requirements-dev.txt
+pytest -q
 ```
 
-On macOS/Linux run `RUN_LIVE=1 .venv/bin/python -m pytest -q -m live`. Only fictional merchant names are used by the smoke test.
+Offline tests use fake API responses, including for the sample pipeline, request limits, correction precedence, grounding checks and access controls. The live smoke test is skipped unless RUN_LIVE=1 is explicitly set.
+
+## Reading the report
+
+| Tab | Contents |
+| --- | --- |
+| Overview | Income, spending, net, savings rate, monthly cash flow and skipped-row count. |
+| Categories | Spending and share per category, plus latest-month budget comparisons. |
+| Trends | Monthly income and spending and category changes since the previous month. |
+| Forecast | Projected month-end and next-month spending, forecast method and budget risks. |
+| Advice | Generate insights on demand. Regenerate after editing the report. |
+| Raw data | Edit a category for every matching merchant and inspect the classification source. |
+
+Budget limits begin with config/personal.yaml defaults. Zero or blank removes a limit. Edits refresh the report from the statement held in browser memory. User corrections take priority over cached AI categories, keyword rules and new predictions. Resetting corrections requires confirmation and preserves the automatic mappings.
+
+## Privacy and limits
+
+Use fictional sample data on the hosted demo. The browser sends the CSV to this application's server, which parses it in memory. No database, statement log or server-side merchant mapping file is used by the HTTP routes. Closing or refreshing the page discards the active statement and report. This browser retains merchant corrections and successful AI assignments in localStorage until cleared. Use a trusted browser because anyone sharing its profile can inspect those names.
+
+OpenRouter and its routed provider receive unique unmatched merchant names and the allowed categories for classification. Description-derived merchant names stay out of classifier requests. Advice sends category totals and percentages, changes, budget comparisons, forecast figures, methods and risk flags. Individual rows, transaction dates, descriptions and individual transaction amounts are excluded from AI requests.
+
+Uploads are limited to 3 MB and 5,000 data rows before deduplication. At most 100 unique unmatched merchants go into a classification call. Excess merchants use Other with a warning. Failed or invalid assignments are excluded from the browser cache. If the provider is unavailable, check credentials, credits and model access before retrying. For a rejected CSV, check the error message, encoding, headers and date range.
+
+## Deploy to Vercel
+
+1. Once the desired revision is on GitHub, import its repository into Vercel. Choose the repository root and the FastAPI framework preset. Leave build and output overrides unset.
+2. Enable Fluid Compute and configure the environment variables above for the desired Preview and Production environments. Set a demo access code for a shared deployment to limit unsolicited API use.
+3. Deploy, open /api/health and confirm the status is ok. Open the root URL, choose **Use sample data**, edit a category and generate advice. Redeploy after changing project environment variables.
+
+The root app.py exports app. Vercel serves public/ assets from its CDN, while Uvicorn mounts them locally. vercel.json sets a 120-second function duration and excludes tests, docs, development caches and duplicate data from the function. The app caps request and response bodies at 4.4 MB to leave room below the platform's default 4.5 MB limit. A large browser mapping set or expanded JSON report can reach this cap even when the CSV fits. Split the statement or clear obsolete browser mappings in that case.
+
+Python 3.12 Linux x86-64 runtime wheels total approximately 120 MB uncompressed, before Vercel runtime layers. The standard Python function limit is 500 MB. The deployed size is available in Vercel build logs with VERCEL_ANALYZE_BUILD_OUTPUT=1. The Chart.js CDN is needed for charts, and tables remain available if it is unreachable. A demo access code is shared access control and provides no per-user quota.
+
+[FastAPI deployment guide](https://vercel.com/docs/frameworks/backend/fastapi) · [Function limits](https://vercel.com/docs/functions/limitations)
 
 ## Project structure
 
-| Path | Contents |
-| --- | --- |
-| app.py | Streamlit upload, session controls and dashboard |
-| agents/ | Ingestion, Categorizer, Analyst, Forecaster, Advisor and their orchestrator |
-| models/schemas.py | Typed data contracts and configuration loader |
-| config/personal.yaml | Categories, matching rules, default budgets, currency and advice settings |
-| utils/ | OpenRouter client and local merchant mapping storage |
-| data/ | Fictional sample statement and runtime mappings |
-| tests/ | Agent, integration, UI and opt-in live tests |
-| docs/ | Product, pipeline, UI, privacy and milestone specifications |
+- app.py and public/ contain the HTTP interface and static dashboard.
+- agents/ and models/ contain the pipeline and typed contracts.
+- config/personal.yaml defines categories, budgets, rules, currency and tone.
+- utils/ contains the OpenRouter client and the legacy local CLI cache.
+- data/ contains the fictional sample. public/ contains the browser copy.
+- tests/ and docs/ contain verification and design specifications.

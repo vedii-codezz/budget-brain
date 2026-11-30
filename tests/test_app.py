@@ -1,68 +1,105 @@
-from pathlib import Path
+"""Exercise the HTTP boundary with fictional statements and a fake provider."""
 import json
-from streamlit.testing.v1 import AppTest
-from agents import categorizer
-from utils.cache import MerchantCache
-from utils.llm import MerchantClassifier
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import ROOT, app, classifier
 from tests.fakes import FakeClient
+from utils.llm import MerchantClassifier
 
 
-def test_sample_dashboard_metrics_and_session_reuse(tmp_path, monkeypatch):
-    fake = FakeClient("{}")
-    monkeypatch.setattr("utils.cache.MerchantCache", lambda: MerchantCache(tmp_path / "cache.json"))
-    monkeypatch.setattr(categorizer, "MerchantClassifier", lambda: MerchantClassifier(client=fake))
-    advice = FakeClient(json.dumps({"insights": [
-        dict(title="Review spending", detail="Check the category summary.", severity=severity)
-        for severity in ["good", "info", "warning", "info"]
-    ]}))
-    monkeypatch.setattr("agents.advisor.MerchantClassifier", lambda: MerchantClassifier(client=advice))
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=60).run()
-    app.sidebar.button[1].click().run()
-    assert not app.exception
-    assert [metric.value for metric in app.metric] == [
-        "INR 260,000.00", "INR 158,539.28", "INR 101,460.72", "39.0%",
-    ]
-    assert [tab.label for tab in app.tabs] == ["Overview", "Categories", "Trends", "Forecast", "Advice", "Raw data"]
-    monkeypatch.setattr(categorizer, "categorize_transactions", lambda *args: 1/0)
-    assert len(app.tabs[3].dataframe) == 1 and len(app.tabs[4].success) == 1
-    app.run()
-    assert not app.exception and len(fake.requests) == len(advice.requests) == 1
+@pytest.fixture
+def web(monkeypatch):
+    monkeypatch.delenv("DEMO_ACCESS_CODE", raising=False)
+    fake = FakeClient('{"example shop":"Shopping"}')
+    app.dependency_overrides[classifier] = lambda: MerchantClassifier(client=fake)
+    try:
+        with TestClient(app) as client:
+            yield client, fake
+    finally:
+        app.dependency_overrides.pop(classifier)
 
-    table = app.tabs[5].dataframe[0]
-    merchant = table.value.iloc[0].merchant
-    target = "Education" if table.value.iloc[0].category != "Education" else "Housing"
-    previous = app.tabs[1].dataframe[0].value.copy()
-    # AppTest exposes the editor as a dataframe. Submit the same widget delta as the browser.
-    states = app._tree.get_widget_states()
-    states.widgets.add(id=table.proto.id, string_value=json.dumps(
-        {"edited_rows": {"0": {"category": target}}, "added_rows": [], "deleted_rows": []}))
-    app._run(states)
-    assert not app.exception
-    updated = app.tabs[5].dataframe[0].value
-    matching = updated[updated.merchant == merchant]
-    assert len(matching) > 1 and set(matching.category) == {target}
-    assert set(matching.category_source) == {"user"}
-    assert not previous.equals(app.tabs[1].dataframe[0].value)
-    assert target in app.tabs[3].dataframe[0].value.index
-    assert app.session_state.report.advice_outdated
-    assert len(fake.requests) == len(advice.requests) == 1
 
-    with monkeypatch.context() as local:
-        def unexpected(*args, **kwargs):
-            raise AssertionError("Unexpected categorization")
-        local.setattr("agents.orchestrator.categorize_transactions", unexpected)
-        app.number_input(key=f"budget_{target}").set_value(1.0).run()
-        assert app.tabs[1].dataframe[1].value.loc[target, "limit"] == 1
-        assert app.tabs[3].dataframe[0].value.loc[target, "overspend_risk"]
-        app.tabs[4].button[0].click().run()
-        assert not app.session_state.report.advice_outdated
-        assert len(fake.requests) == 1 and len(advice.requests) == 2
-        app.number_input(key=f"budget_{target}").set_value(0.0).run()
-        assert target not in app.tabs[1].dataframe[1].value.index
+CSV = b"Date,Amount,Merchant\n2026-01-02,-20,Example Shop\n2026-01-04,-5,Example Shop\n"
 
-    app.sidebar.button[2].click().run()
-    assert set(app.tabs[5].dataframe[0].value.loc[matching.index, "category"]) == {target}
-    app.sidebar.button[3].click().run()
-    assert not app.exception
-    assert previous.equals(app.tabs[1].dataframe[0].value)
-    assert len(fake.requests) == 1 and len(advice.requests) == 2
+
+def upload(client, content=CSV, name="statement.csv", headers=None, **fields):
+    return client.post("/api/analyze", files={"file": (name, content, "text/csv")},
+                       data=fields, headers=headers)
+
+
+def test_sample_and_local_frontend(web, monkeypatch, tmp_path):
+    client, _ = web
+    monkeypatch.chdir(tmp_path)
+    assert client.get("/api/health").json() == {"status": "ok"}
+    assert client.get("/api/config").json()["currency"] == "INR"
+    assert "BudgetBrain" in client.get("/").text
+    sample = client.get("/sample_transactions.csv").content
+    assert sample == (ROOT / "data/sample_transactions.csv").read_bytes()
+    report = upload(client, sample).json()
+    assert len(report["transactions"]) == 200
+    assert report["analysis"]["total_income"] == 260000
+    assert report["forecast"]["per_category"]
+    assert report["skipped_rows"] == {"count": 0, "reasons": {}}
+
+
+def test_stateless_edits_and_budgets(web):
+    client, fake = web
+    first = upload(client).json()
+    assert first["new_categories"] == {"example shop": "Shopping"}
+    second = upload(client, corrections='{" Example SHOP ":"Housing"}',
+                    known_categories=json.dumps(first["new_categories"]),
+                    budgets='{"Housing":10,"Shopping":0}', allow_llm="false").json()
+    assert {(t["category"], t["category_source"]) for t in second["transactions"]} == {("Housing","user")}
+    assert second["analysis"]["budget_vs_actual"][0]["over"]
+    assert second["forecast"]["per_category"][0]["overspend_risk"]
+    assert second["new_categories"] == {} and len(fake.requests) == 1
+    assert upload(client).json()["transactions"][0]["category_source"] == "llm"
+    assert len(fake.requests) == 2
+
+
+def test_failed_batch_and_excess_merchants(web):
+    client, fake = web
+    fake.error = RuntimeError("private upstream text")
+    content = b"Date,Amount,Merchant\n" + b"".join(
+        f"2026-01-01,-1,Shop {i}\n".encode() for i in range(105))
+    report = upload(client, content).json()
+    assert len(json.loads(fake.requests[0]["messages"][-1]["content"])["merchants"]) == 100
+    assert report["new_categories"] == {}
+    assert all(row["category"] == "Other" for row in report["transactions"])
+    assert len(report["warnings"]) == 2
+
+
+@pytest.mark.parametrize("content,name,hint", [
+    (b"", "s.csv", "empty"), (CSV, "s.xlsx", ".csv"),
+    (b"Date,Merchant\n", "s.csv", "amount"), (b"Amount,Merchant\n", "s.csv", "date"),
+    (b"\xff", "s.csv", "UTF-8"), (b"Date,Amount,Merchant\nx,-20,PRIVATE\n", "s.csv", "skipped"),
+    (b"x" * 3000001, "s.csv", "3 MB"),
+    (b"Date,Amount,Merchant\n" + b"bad,-1,PRIVATE\n"*5001,"s.csv","5,000"),
+], ids=["empty","extension","amount","date","encoding","all_skipped","size","rows"])
+def test_invalid_statements(web, content, name, hint):
+    res = upload(web[0],content,name)
+    assert 400 <= res.status_code < 500 and hint in res.json()["detail"]
+    assert "PRIVATE" not in res.text
+
+
+def test_advice_grounding_and_private_payload(web):
+    client, fake = web
+    report = upload(client).json()
+    items = [dict(title="Review", detail="Review this budget.", severity="info") for _ in range(4)]
+    items[0]["detail"] = "Spend 987654 less."
+    fake.text = json.dumps({"insights":items})
+    result = client.post("/api/advice", json={k:report[k] for k in ("analysis","forecast")}).json()
+    assert len(result["insights"]) == 3 and result["warnings"]
+    assert "example shop" not in json.dumps(fake.requests[-1]).lower()
+
+
+def test_access_code(web, monkeypatch):
+    client, fake = web
+    monkeypatch.setenv("DEMO_ACCESS_CODE","demo-test")
+    assert client.get("/api/config").json()["access_required"]
+    assert upload(client).status_code == 403
+    assert client.post("/api/advice", json={}).status_code == 403
+    assert not fake.requests
+    assert upload(client, headers={"X-Access-Code":"demo-test"}).status_code == 200

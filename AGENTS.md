@@ -5,7 +5,7 @@ Instructions for Codex (and any coding agent) working in this repo.
 ## What this project is
 BudgetBrain is a personal budget analysis app built as a multi-agent pipeline.
 A user uploads a bank/card transaction CSV and gets cleaned data, categories,
-spending analysis, a forecast and plain-language advice. Streamlit UI, Python backend.
+spending analysis, a forecast and plain-language advice. Static dashboard, FastAPI backend.
 
 ## Read these first (in order)
 1. docs/01-prd.md
@@ -23,7 +23,7 @@ spending analysis, a forecast and plain-language advice. Streamlit UI, Python ba
 2. Agents exchange pydantic models, never free text.
 3. One agent = one module = one clear function + its own tests.
 4. All mode-specific values (categories, budgets, tone) live in config/personal.yaml.
-5. Never hardcode secrets. Read OPENROUTER_API_KEY from .env.
+5. Never hardcode secrets. Read OPENROUTER_API_KEY from the process environment in the HTTP service.
 6. Never log raw transactions. Send the LLM only merchant names and aggregates.
 7. Keep code simple, typed, and commented. Small functions over clever ones.
 
@@ -37,7 +37,7 @@ spending analysis, a forecast and plain-language advice. Streamlit UI, Python ba
 ## Commands
 - Install: `pip install -r requirements.txt`
 - Test: `pytest -q`
-- Run app: `streamlit run app.py`
+- Run app: `uvicorn app:app --reload`
 
 ## Definition of done (every milestone)
 - Tests pass

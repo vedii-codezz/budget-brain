@@ -13,5 +13,5 @@ def block_real_network(monkeypatch, request, tmp_path):
     def forbidden_request(*args, **kwargs):
         raise AssertionError("Real network calls are forbidden in unit tests.")
 
-    monkeypatch.setattr(httpx.Client, "send", forbidden_request)
-
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", forbidden_request)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", forbidden_request)
